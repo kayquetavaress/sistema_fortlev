@@ -1,16 +1,21 @@
 import pandas as pd
 import os
 
-ARQUIVO = "dados.csv"
+ARQUIVO = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "dados.csv"
+)
 
 
-def salvar_dado(dado, permitir_duplicado=False):
+def salvar_dado(dado):
 
     if os.path.exists(ARQUIVO):
 
         df = pd.read_csv(
             ARQUIVO,
-            sep=";"
+            sep=";",
+            dtype={"codigo": str, "material": str},
+            keep_default_na=False
         )
 
     else:
@@ -25,13 +30,18 @@ def salvar_dado(dado, permitir_duplicado=False):
             ]
         )
 
-    codigo = str(
-        dado["codigo"]
-    ).strip()
+    codigo = str(dado["codigo"]).strip()
 
-    material = str(
-        dado["material"]
-    ).strip().upper()
+    valor_material = dado.get("material")
+    if valor_material is None or pd.isna(valor_material):
+        material = ""
+    else:
+        material = str(valor_material).strip()
+
+    if material.casefold() in {"", "none", "nan", "<na>"}:
+        material = ""
+    else:
+        material = material.upper()
 
     formulacao = str(
         dado["formulacao"]
@@ -43,30 +53,24 @@ def salvar_dado(dado, permitir_duplicado=False):
     )
 
     if not df.empty:
+        if material:
+            registros_duplicados = (
+                df["material"]
+                .astype(str)
+                .str.strip()
+                .str.upper()
+                == material
+            )
+        else:
+            registros_duplicados = (
+                df["codigo"]
+                .astype(str)
+                .str.strip()
+                .str.casefold()
+                == codigo.casefold()
+            )
 
-        df["codigo"] = (
-            df["codigo"]
-            .astype(str)
-        )
-
-        df["material"] = (
-            df["material"]
-            .astype(str)
-            .str.upper()
-        )
-
-        existe = (
-
-            (df["codigo"] == codigo)
-
-            &
-
-            (df["material"] == material)
-
-        )
-
-        if existe.any() and not permitir_duplicado:
-
+        if registros_duplicados.any():
             return False
 
     novo = pd.DataFrame([{

@@ -117,7 +117,7 @@ def extrair_dados(texto):
         if "PESO" in linha:
 
             match = re.search(
-                r'(\d{3,4})\d{2}',
+                r'(\d{3,4})(\d{2})',
                 linha
             )
 

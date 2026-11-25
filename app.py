@@ -10,6 +10,7 @@ from ocr import ler_imagem
 from parser import extrair_dados
 from database import salvar_dado, carregar_dados, limpar_banco, ARQUIVO
 from produtos import (
+    ARQUIVO_PRODUTOS,
     carregar_produtos,
     salvar_produto
 )
@@ -326,84 +327,9 @@ def tela_acessos():
 # =========================
 #  UPLOAD
 # =========================
-def _mostrar_confirmacao_duplicada():
-    pendente = st.session_state.get("pesagem_duplicada_pendente")
-
-    if not pendente:
-        return
-
-    st.warning(
-        "Já existe um registro para este código e material. "
-        "Deseja duplicar as informações e registrar outra pesagem?"
-    )
-
-    if pendente["etapa"] == 1:
-        st.caption(
-            "Se continuar, você poderá confirmar o registro duplicado na próxima etapa."
-        )
-
-        col_confirmar, col_cancelar = st.columns(2)
-
-        with col_confirmar:
-            if st.button(
-                "Continuar confirmação",
-                key="confirmar_duplicidade_etapa1"
-            ):
-                pendente["etapa"] = 2
-                st.rerun()
-
-        with col_cancelar:
-            if st.button(
-                "Cancelar",
-                key="cancelar_duplicidade_etapa1"
-            ):
-                del st.session_state["pesagem_duplicada_pendente"]
-                st.rerun()
-
-    else:
-        st.error(
-            "Confirme que realmente deseja duplicar as informações deste material."
-        )
-
-        col_confirmar, col_cancelar = st.columns(2)
-
-        with col_confirmar:
-            if st.button(
-                "Confirmo: quero duplicar",
-                key="confirmar_duplicidade_etapa2"
-            ):
-                salvou = salvar_dado(
-                    pendente["dados"],
-                    permitir_duplicado=True
-                )
-
-                if not salvou:
-                    st.error("Não foi possível salvar a pesagem duplicada.")
-                    return
-
-                if pendente["origem"] == "manual":
-                    st.session_state["limpar_formulario_manual"] = True
-                else:
-                    st.session_state["ocr_arquivo_salvo"] = pendente[
-                        "arquivo_id"
-                    ]
-
-                st.session_state["mensagem_registro_salvo"] = (
-                    "✅ Pesagem duplicada registrada."
-                )
-                del st.session_state["pesagem_duplicada_pendente"]
-                st.rerun()
-
-        with col_cancelar:
-            if st.button(
-                "Cancelar",
-                key="cancelar_duplicidade_etapa2"
-            ):
-                del st.session_state["pesagem_duplicada_pendente"]
-                st.rerun()
-
-
 def tela_upload():
+    st.session_state.pop("pesagem_duplicada_pendente", None)
+    st.session_state.pop("mensagem_ocr_registro", None)
 
     if st.session_state.pop("limpar_formulario_manual", False):
         for chave in (
@@ -417,10 +343,6 @@ def tela_upload():
             "hora_manual"
         ):
             st.session_state.pop(chave, None)
-
-    mensagem = st.session_state.pop("mensagem_registro_salvo", None)
-    if mensagem:
-        st.success(mensagem)
 
     st.markdown("###  Leitura de Etiqueta")
 
@@ -453,76 +375,73 @@ def tela_upload():
                 arquivo.name
             )
 
-            with open(caminho, "wb") as f:
-                f.write(
-                    arquivo.getbuffer()
-                )
+            arquivo_id = hashlib.sha256(
+                arquivo.getvalue()
+            ).hexdigest()
+            resultado_ocr = st.session_state.get("resultado_ocr")
 
-            st.image(
-                caminho,
-                width=300
-            )
+            if (
+                not resultado_ocr
+                or resultado_ocr["arquivo_id"] != arquivo_id
+            ):
+                with open(caminho, "wb") as f:
+                    f.write(arquivo.getbuffer())
 
-            try:
-                texto = ler_imagem(caminho)
-            except ModuleNotFoundError:
-                st.error(
-                    "Leitura por imagem indisponível: faltam dependências de OCR. "
-                    "Para habilitá-la, instale os pacotes de requirements.txt "
-                    "no mesmo ambiente Python do sistema."
-                )
-                return
+                try:
+                    texto = ler_imagem(caminho)
+                except ModuleNotFoundError:
+                    st.error(
+                        "Leitura por imagem indisponível: faltam dependências de OCR. "
+                        "Para habilitá-la, instale os pacotes de requirements.txt "
+                        "no mesmo ambiente Python do sistema."
+                    )
+                    return
 
-            dados = extrair_dados(
-                texto
-            )
+                resultado_ocr = {
+                    "arquivo_id": arquivo_id,
+                    "dados": extrair_dados(texto)
+                }
+                st.session_state["resultado_ocr"] = resultado_ocr
+
+            st.image(caminho, width=300)
+            dados = resultado_ocr["dados"]
 
             st.subheader(
                 " Dados Extraídos"
             )
 
-            st.write(dados)
+            st.write({
+                "Código": dados.get("codigo"),
+                "Etiqueta": dados.get("material"),
+                "Formulação": dados.get("formulacao"),
+                "Formulação válida": dados.get("formulacao_valida"),
+                "Peso": dados.get("peso")
+            })
 
             if (
                 dados
                 and dados.get("codigo")
                 and dados.get("peso")
             ):
-
-                dados["usuario"] = st.session_state.get(
-                    "usuario"
-                )
-
-                arquivo_id = hashlib.sha256(
-                    arquivo.getvalue()
-                ).hexdigest()
-
-                if st.session_state.get("ocr_arquivo_salvo") == arquivo_id:
-                    st.success(
-                        "✅ Registro salvo"
-                    )
-                else:
-                    pendente = st.session_state.get(
-                        "pesagem_duplicada_pendente"
+                if st.button(
+                    "Registrar etiqueta",
+                    key="registrar_etiqueta_ocr"
+                ):
+                    dados_para_salvar = dict(dados)
+                    dados_para_salvar["usuario"] = st.session_state.get(
+                        "usuario"
                     )
 
-                    if not (
-                        pendente
-                        and pendente["origem"] == "ocr"
-                        and pendente["arquivo_id"] == arquivo_id
-                    ):
-                        salvou = salvar_dado(dados)
+                    salvou = salvar_dado(dados_para_salvar)
 
-                        if salvou:
-                            st.session_state["ocr_arquivo_salvo"] = arquivo_id
-                            st.success("✅ Registro salvo")
-                        else:
-                            st.session_state["pesagem_duplicada_pendente"] = {
-                                "origem": "ocr",
-                                "dados": dados,
-                                "arquivo_id": arquivo_id,
-                                "etapa": 1
-                            }
+                    if salvou:
+                        st.success("✅ Etiqueta registrada com sucesso.")
+                    else:
+                        st.warning(
+                            "⚠️ Esta etiqueta já está registrada, ou o código "
+                            "já possui um registro sem etiqueta. "
+                            "O novo registro não foi salvo."
+                        )
 
             else:
 
@@ -530,8 +449,7 @@ def tela_upload():
                     "Erro na leitura"
                 )
 
-        _mostrar_confirmacao_duplicada()
-    
+
 # =========================
 # MANUAL
 # =========================
@@ -578,7 +496,7 @@ def tela_upload():
             pass
 
         material = st.text_input(
-            "Material",
+            "Etiqueta",
             value=material_padrao,
             disabled=True
         )
@@ -648,19 +566,24 @@ def tela_upload():
                 if salvou:
 
                     st.session_state["limpar_formulario_manual"] = True
-                    st.session_state["mensagem_registro_salvo"] = (
-                        "✅ Registro salvo"
+                    st.session_state["mensagem_manual_registro"] = (
+                        "✅ Etiqueta registrada com sucesso."
                     )
                     st.rerun()
 
                 else:
-                    st.session_state["pesagem_duplicada_pendente"] = {
-                        "origem": "manual",
-                        "dados": dados,
-                        "etapa": 1
-                    }
+                    st.warning(
+                        "⚠️ Esta etiqueta já está registrada, ou o código "
+                        "já possui um registro sem etiqueta. "
+                        "O novo registro não foi salvo."
+                    )
 
-        _mostrar_confirmacao_duplicada()
+        mensagem_manual = st.session_state.pop(
+            "mensagem_manual_registro",
+            None
+        )
+        if mensagem_manual:
+            st.success(mensagem_manual)
    # =========================
 #  PRODUTOS
 # =========================
@@ -732,7 +655,7 @@ def tela_produtos():
             ]
 
             df.to_csv(
-                "produtos.csv",
+                ARQUIVO_PRODUTOS,
                 sep=";",
                 index=False
             )

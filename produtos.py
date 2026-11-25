@@ -1,7 +1,10 @@
 import pandas as pd
 import os
 
-ARQUIVO_PRODUTOS = "produtos.csv"
+ARQUIVO_PRODUTOS = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "produtos.csv"
+)
 
 
 def carregar_produtos():
