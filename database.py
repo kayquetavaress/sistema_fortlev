@@ -30,7 +30,14 @@ def salvar_dado(dado):
             ]
         )
 
-    codigo = str(dado["codigo"]).strip()
+    valor_codigo = dado.get("codigo")
+    if valor_codigo is None or pd.isna(valor_codigo):
+        codigo = ""
+    else:
+        codigo = str(valor_codigo).strip()
+
+    if codigo.casefold() in {"", "none", "nan", "<na>"}:
+        codigo = ""
 
     valor_material = dado.get("material")
     if valor_material is None or pd.isna(valor_material):
@@ -53,21 +60,24 @@ def salvar_dado(dado):
     )
 
     if not df.empty:
-        if material:
-            registros_duplicados = (
-                df["material"]
-                .astype(str)
-                .str.strip()
-                .str.upper()
-                == material
-            )
-        else:
-            registros_duplicados = (
+        registros_duplicados = pd.Series(False, index=df.index)
+
+        if codigo:
+            registros_duplicados |= (
                 df["codigo"]
                 .astype(str)
                 .str.strip()
                 .str.casefold()
                 == codigo.casefold()
+            )
+
+        if material:
+            registros_duplicados |= (
+                df["material"]
+                .astype(str)
+                .str.strip()
+                .str.upper()
+                == material
             )
 
         if registros_duplicados.any():

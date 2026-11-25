@@ -7,7 +7,7 @@ from datetime import datetime
 
 
 from ocr import ler_imagem
-from parser import extrair_dados
+from parser import buscar_material as buscar_material_por_codigo, extrair_dados
 from database import salvar_dado, carregar_dados, limpar_banco, ARQUIVO
 from produtos import (
     ARQUIVO_PRODUTOS,
@@ -336,6 +336,7 @@ def tela_upload():
             "codigo_manual",
             "peso_manual",
             "peso_manual_v2",
+            "material_manual",
             "formulacao_manual",
             "operador_manual",
             "turno_manual",
@@ -345,6 +346,13 @@ def tela_upload():
             st.session_state.pop(chave, None)
 
     st.markdown("###  Leitura de Etiqueta")
+
+    mensagem_manual = st.session_state.pop(
+        "mensagem_manual_registro",
+        None
+    )
+    if mensagem_manual and mensagem_manual["tipo"] == "error":
+        st.error(mensagem_manual["texto"])
 
     modo = st.radio(
         "Modo de Entrada",
@@ -438,8 +446,8 @@ def tela_upload():
                         st.success("✅ Etiqueta registrada com sucesso.")
                     else:
                         st.warning(
-                            "⚠️ Esta etiqueta já está registrada, ou o código "
-                            "já possui um registro sem etiqueta. "
+                            "⚠️ Etiqueta duplicada: já existe um registro com "
+                            "este código ou esta etiqueta. "
                             "O novo registro não foi salvo."
                         )
 
@@ -476,29 +484,44 @@ def tela_upload():
         )
 
         material_padrao = ""
+        codigo_consulta = codigo.strip()
 
-        try:
-
+        if codigo_consulta:
             df_produtos = carregar_produtos()
+            codigo_normalizado = codigo_consulta
 
+            if codigo_normalizado.endswith(".0"):
+                codigo_normalizado = codigo_normalizado[:-2]
+
+            codigos_produtos = (
+                df_produtos["codigo"]
+                .astype(str)
+                .str.strip()
+                .str.replace(r"\.0+$", "", regex=True)
+            )
             produto = df_produtos[
-                df_produtos["codigo"].astype(str)
-                == codigo.strip()
+                codigos_produtos == codigo_normalizado
             ]
 
             if not produto.empty:
+                descricao = produto.iloc[0]["descricao"]
+                if pd.notna(descricao):
+                    descricao = str(descricao).strip()
+                    if descricao.casefold() not in {"", "none", "nan", "<na>"}:
+                        material_padrao = descricao
 
-                material_padrao = str(
-                    produto.iloc[0]["descricao"]
+            if not material_padrao:
+                material_cadastrado = buscar_material_por_codigo(
+                    codigo_normalizado
                 )
+                if material_cadastrado != "MATERIAL NÃO CADASTRADO":
+                    material_padrao = material_cadastrado
 
-        except:
-            pass
-
+        st.session_state["material_manual"] = material_padrao
         material = st.text_input(
-            "Etiqueta",
-            value=material_padrao,
-            disabled=True
+            "Material",
+            disabled=True,
+            key="material_manual"
         )
 
         formulacao = st.text_input(
@@ -541,7 +564,10 @@ def tela_upload():
         ):
 
             if peso is None:
-                st.error("Informe o peso antes de salvar o registro.")
+                st.session_state["mensagem_manual_registro"] = {
+                    "tipo": "error",
+                    "texto": "Informe o peso antes de salvar o registro."
+                }
             else:
                 dados = {
 
@@ -564,26 +590,28 @@ def tela_upload():
                 )
 
                 if salvou:
-
-                    st.session_state["limpar_formulario_manual"] = True
-                    st.session_state["mensagem_manual_registro"] = (
-                        "✅ Etiqueta registrada com sucesso."
-                    )
-                    st.rerun()
-
+                    st.session_state["mensagem_manual_registro"] = {
+                        "tipo": "success",
+                        "texto": "✅ Etiqueta registrada com sucesso."
+                    }
                 else:
-                    st.warning(
-                        "⚠️ Esta etiqueta já está registrada, ou o código "
-                        "já possui um registro sem etiqueta. "
-                        "O novo registro não foi salvo."
-                    )
+                    st.session_state["mensagem_manual_registro"] = {
+                        "tipo": "warning",
+                        "texto": (
+                            "⚠️ Etiqueta duplicada: já existe um registro com "
+                            "este código ou esta etiqueta. "
+                            "O novo registro não foi salvo."
+                        )
+                    }
 
-        mensagem_manual = st.session_state.pop(
-            "mensagem_manual_registro",
-            None
-        )
+            st.session_state["limpar_formulario_manual"] = True
+            st.rerun()
+
         if mensagem_manual:
-            st.success(mensagem_manual)
+            if mensagem_manual["tipo"] == "success":
+                st.success(mensagem_manual["texto"])
+            elif mensagem_manual["tipo"] == "warning":
+                st.warning(mensagem_manual["texto"])
    # =========================
 #  PRODUTOS
 # =========================

@@ -13,7 +13,8 @@ def carregar_produtos():
 
         return pd.read_csv(
             ARQUIVO_PRODUTOS,
-            sep=";"
+            sep=";",
+            dtype={"codigo": str}
         )
 
     return pd.DataFrame(
