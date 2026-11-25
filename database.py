@@ -55,18 +55,6 @@ def salvar_dado(dado, permitir_duplicado=False):
             .str.upper()
         )
 
-        df["formulacao"] = (
-            df["formulacao"]
-            .astype(str)
-            .str.upper()
-        )
-
-        df["peso"] = (
-            df["peso"]
-            .astype(float)
-            .round(2)
-        )
-
         existe = (
 
             (df["codigo"] == codigo)
@@ -74,14 +62,6 @@ def salvar_dado(dado, permitir_duplicado=False):
             &
 
             (df["material"] == material)
-
-            &
-
-            (df["formulacao"] == formulacao)
-
-            &
-
-            (df["peso"] == peso)
 
         )
 

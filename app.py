@@ -3,6 +3,7 @@ import os
 import pandas as pd
 import io
 import hashlib
+from datetime import datetime
 
 
 from ocr import ler_imagem
@@ -332,14 +333,13 @@ def _mostrar_confirmacao_duplicada():
         return
 
     st.warning(
-        "Esta etiqueta já possui uma pesagem com os mesmos dados. "
-        "Deseja registrar esta pesagem duplicada?"
+        "Já existe um registro para este código e material. "
+        "Deseja duplicar as informações e registrar outra pesagem?"
     )
 
     if pendente["etapa"] == 1:
         st.caption(
-            "A confirmação seguinte deve ser usada somente se esta for "
-            "uma pesagem diferente da já registrada."
+            "Se continuar, você poderá confirmar o registro duplicado na próxima etapa."
         )
 
         col_confirmar, col_cancelar = st.columns(2)
@@ -362,14 +362,14 @@ def _mostrar_confirmacao_duplicada():
 
     else:
         st.error(
-            "Confirme que esta não é a mesma pesagem antes de continuar."
+            "Confirme que realmente deseja duplicar as informações deste material."
         )
 
         col_confirmar, col_cancelar = st.columns(2)
 
         with col_confirmar:
             if st.button(
-                "Confirmo: é outra pesagem",
+                "Confirmo: quero duplicar",
                 key="confirmar_duplicidade_etapa2"
             ):
                 salvou = salvar_dado(
@@ -409,6 +409,7 @@ def tela_upload():
         for chave in (
             "codigo_manual",
             "peso_manual",
+            "peso_manual_v2",
             "formulacao_manual",
             "operador_manual",
             "turno_manual",
@@ -551,7 +552,9 @@ def tela_upload():
             "Peso",
             min_value=0.0,
             step=0.01,
-            key="peso_manual"
+            value=None,
+            placeholder="Digite o peso",
+            key="peso_manual_v2"
         )
 
         material_padrao = ""
@@ -597,11 +600,13 @@ def tela_upload():
         )
 
         col1, col2 = st.columns(2)
+        agora = datetime.now().replace(second=0, microsecond=0)
 
         with col1:
 
             data = st.date_input(
                 "Data de Produção",
+                value=agora.date(),
                 key="data_manual"
             )
 
@@ -609,6 +614,7 @@ def tela_upload():
 
             hora = st.time_input(
                 "Hora de Produção",
+                value=agora.time(),
                 key="hora_manual"
             )
 
@@ -616,40 +622,43 @@ def tela_upload():
             " Salvar Registro Manual"
         ):
 
-            dados = {
-
-                "codigo": codigo,
-                "material": material,
-                "formulacao": formulacao,
-                "peso": peso,
-                "operador": operador,
-                "turno": turno,
-                "data": str(data),
-                "hora": str(hora),
-                "usuario": st.session_state.get(
-                    "usuario"
-                )
-
-            }
-
-            salvou = salvar_dado(
-                dados
-            )
-
-            if salvou:
-
-                st.session_state["limpar_formulario_manual"] = True
-                st.session_state["mensagem_registro_salvo"] = (
-                    "✅ Registro salvo"
-                )
-                st.rerun()
-
+            if peso is None:
+                st.error("Informe o peso antes de salvar o registro.")
             else:
-                st.session_state["pesagem_duplicada_pendente"] = {
-                    "origem": "manual",
-                    "dados": dados,
-                    "etapa": 1
+                dados = {
+
+                    "codigo": codigo,
+                    "material": material,
+                    "formulacao": formulacao,
+                    "peso": peso,
+                    "operador": operador,
+                    "turno": turno,
+                    "data": str(data),
+                    "hora": str(hora),
+                    "usuario": st.session_state.get(
+                        "usuario"
+                    )
+
                 }
+
+                salvou = salvar_dado(
+                    dados
+                )
+
+                if salvou:
+
+                    st.session_state["limpar_formulario_manual"] = True
+                    st.session_state["mensagem_registro_salvo"] = (
+                        "✅ Registro salvo"
+                    )
+                    st.rerun()
+
+                else:
+                    st.session_state["pesagem_duplicada_pendente"] = {
+                        "origem": "manual",
+                        "dados": dados,
+                        "etapa": 1
+                    }
 
         _mostrar_confirmacao_duplicada()
    # =========================
