@@ -4,7 +4,7 @@ import os
 ARQUIVO = "dados.csv"
 
 
-def salvar_dado(dado):
+def salvar_dado(dado, permitir_duplicado=False):
 
     if os.path.exists(ARQUIVO):
 
@@ -85,7 +85,7 @@ def salvar_dado(dado):
 
         )
 
-        if existe.any():
+        if existe.any() and not permitir_duplicado:
 
             return False
 

@@ -1,9 +1,12 @@
-import easyocr
-import cv2
-
-reader = easyocr.Reader(['pt'])
+reader = None
 
 def ler_imagem(caminho):
+    import cv2
+    import easyocr
+
+    global reader
+    if reader is None:
+        reader = easyocr.Reader(["pt"])
 
     # carregar imagem
     imagem = cv2.imread(caminho)

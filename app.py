@@ -2,6 +2,7 @@ import streamlit as st
 import os
 import pandas as pd
 import io
+import hashlib
 
 
 from ocr import ler_imagem
@@ -11,6 +12,7 @@ from produtos import (
     carregar_produtos,
     salvar_produto
 )
+from usuarios import autenticar_usuario, criar_usuario, listar_usuarios
 
 st.set_page_config(page_title="Sistema Fortlev", layout="wide")
 
@@ -195,11 +197,21 @@ def tela_login():
         # BOTÃO DE LOGIN
         if st.button("Entrar", key="btn_login"):
 
+            conta = None
+
             if usuario in USUARIOS and USUARIOS[usuario]["senha"] == senha:
+                conta = {
+                    "usuario": usuario,
+                    "nome": USUARIOS[usuario]["nome"]
+                }
+            else:
+                conta = autenticar_usuario(usuario, senha)
+
+            if conta:
 
                 st.session_state["logado"] = True
-                st.session_state["usuario"] = usuario
-                st.session_state["nome_usuario"] = USUARIOS[usuario]["nome"]
+                st.session_state["usuario"] = conta["usuario"]
+                st.session_state["nome_usuario"] = conta["nome"]
 
                 st.rerun()
 
@@ -230,15 +242,20 @@ def menu():
 📊 Monitoramento de Produção
 """)
 
-    opcao = st.sidebar.radio(
-    "Selecione uma opção",
-    [
+    opcoes = [
         " Leitura de Etiqueta",
         " Painel",
         " Inventário",
         " Cadastro de Produtos"
     ]
-)
+
+    if st.session_state.get("usuario") == "admin":
+        opcoes.append(" Gerenciar Acessos")
+
+    opcao = st.sidebar.radio(
+        "Selecione uma opção",
+        opcoes
+    )
 
     st.sidebar.markdown("---")
 
@@ -253,10 +270,156 @@ def menu():
 
     return opcao
 
+
+def tela_acessos():
+    if st.session_state.get("usuario") != "admin":
+        st.error("Somente o administrador pode gerenciar os acessos.")
+        return
+
+    st.markdown("### Gerenciar Acessos")
+    st.write("Crie uma conta de acesso para um novo usuário do sistema.")
+
+    with st.form("form_criar_acesso", clear_on_submit=True):
+        usuario = st.text_input("Nome de usuário")
+        nome = st.text_input("Nome completo")
+        senha = st.text_input("Senha", type="password")
+        confirmar_senha = st.text_input(
+            "Confirmar senha",
+            type="password"
+        )
+        criar = st.form_submit_button("Criar acesso")
+
+    if criar:
+        if senha != confirmar_senha:
+            st.error("As senhas não coincidem.")
+        else:
+            criado, mensagem = criar_usuario(
+                usuario,
+                nome,
+                senha,
+                usuarios_existentes=USUARIOS.keys()
+            )
+
+            if criado:
+                st.success(mensagem)
+            else:
+                st.error(mensagem)
+
+    st.markdown("---")
+    st.subheader("Acessos criados")
+    usuarios_cadastrados = listar_usuarios()
+
+    if usuarios_cadastrados.empty:
+        st.info("Nenhum acesso novo foi criado.")
+    else:
+        st.dataframe(
+            usuarios_cadastrados.rename(columns={
+                "usuario": "Usuário",
+                "nome": "Nome",
+                "criado_em": "Criado em"
+            }),
+            use_container_width=True,
+            hide_index=True
+        )
+
 # =========================
 #  UPLOAD
 # =========================
+def _mostrar_confirmacao_duplicada():
+    pendente = st.session_state.get("pesagem_duplicada_pendente")
+
+    if not pendente:
+        return
+
+    st.warning(
+        "Esta etiqueta já possui uma pesagem com os mesmos dados. "
+        "Deseja registrar esta pesagem duplicada?"
+    )
+
+    if pendente["etapa"] == 1:
+        st.caption(
+            "A confirmação seguinte deve ser usada somente se esta for "
+            "uma pesagem diferente da já registrada."
+        )
+
+        col_confirmar, col_cancelar = st.columns(2)
+
+        with col_confirmar:
+            if st.button(
+                "Continuar confirmação",
+                key="confirmar_duplicidade_etapa1"
+            ):
+                pendente["etapa"] = 2
+                st.rerun()
+
+        with col_cancelar:
+            if st.button(
+                "Cancelar",
+                key="cancelar_duplicidade_etapa1"
+            ):
+                del st.session_state["pesagem_duplicada_pendente"]
+                st.rerun()
+
+    else:
+        st.error(
+            "Confirme que esta não é a mesma pesagem antes de continuar."
+        )
+
+        col_confirmar, col_cancelar = st.columns(2)
+
+        with col_confirmar:
+            if st.button(
+                "Confirmo: é outra pesagem",
+                key="confirmar_duplicidade_etapa2"
+            ):
+                salvou = salvar_dado(
+                    pendente["dados"],
+                    permitir_duplicado=True
+                )
+
+                if not salvou:
+                    st.error("Não foi possível salvar a pesagem duplicada.")
+                    return
+
+                if pendente["origem"] == "manual":
+                    st.session_state["limpar_formulario_manual"] = True
+                else:
+                    st.session_state["ocr_arquivo_salvo"] = pendente[
+                        "arquivo_id"
+                    ]
+
+                st.session_state["mensagem_registro_salvo"] = (
+                    "✅ Pesagem duplicada registrada."
+                )
+                del st.session_state["pesagem_duplicada_pendente"]
+                st.rerun()
+
+        with col_cancelar:
+            if st.button(
+                "Cancelar",
+                key="cancelar_duplicidade_etapa2"
+            ):
+                del st.session_state["pesagem_duplicada_pendente"]
+                st.rerun()
+
+
 def tela_upload():
+
+    if st.session_state.pop("limpar_formulario_manual", False):
+        for chave in (
+            "codigo_manual",
+            "peso_manual",
+            "formulacao_manual",
+            "operador_manual",
+            "turno_manual",
+            "data_manual",
+            "hora_manual"
+        ):
+            st.session_state.pop(chave, None)
+
+    mensagem = st.session_state.pop("mensagem_registro_salvo", None)
+    if mensagem:
+        st.success(mensagem)
 
     st.markdown("###  Leitura de Etiqueta")
 
@@ -299,9 +462,15 @@ def tela_upload():
                 width=300
             )
 
-            texto = ler_imagem(
-                caminho
-            )
+            try:
+                texto = ler_imagem(caminho)
+            except ModuleNotFoundError:
+                st.error(
+                    "Leitura por imagem indisponível: faltam dependências de OCR. "
+                    "Para habilitá-la, instale os pacotes de requirements.txt "
+                    "no mesmo ambiente Python do sistema."
+                )
+                return
 
             dados = extrair_dados(
                 texto
@@ -323,27 +492,44 @@ def tela_upload():
                     "usuario"
                 )
 
-                salvou = salvar_dado(
-                    dados
-                )
+                arquivo_id = hashlib.sha256(
+                    arquivo.getvalue()
+                ).hexdigest()
 
-                if salvou:
-
+                if st.session_state.get("ocr_arquivo_salvo") == arquivo_id:
                     st.success(
                         "✅ Registro salvo"
                     )
-
                 else:
-
-                    st.error(
-                        "⚠️ Registro duplicado!"
+                    pendente = st.session_state.get(
+                        "pesagem_duplicada_pendente"
                     )
+
+                    if not (
+                        pendente
+                        and pendente["origem"] == "ocr"
+                        and pendente["arquivo_id"] == arquivo_id
+                    ):
+                        salvou = salvar_dado(dados)
+
+                        if salvou:
+                            st.session_state["ocr_arquivo_salvo"] = arquivo_id
+                            st.success("✅ Registro salvo")
+                        else:
+                            st.session_state["pesagem_duplicada_pendente"] = {
+                                "origem": "ocr",
+                                "dados": dados,
+                                "arquivo_id": arquivo_id,
+                                "etapa": 1
+                            }
 
             else:
 
                 st.error(
                     "Erro na leitura"
                 )
+
+        _mostrar_confirmacao_duplicada()
     
 # =========================
 # MANUAL
@@ -356,7 +542,16 @@ def tela_upload():
         )
 
         codigo = st.text_input(
-            "Código do Produto"
+            "Código do Produto",
+            key="codigo_manual",
+            help="Depois de informar o código, pressione Tab para ir ao campo de peso."
+        )
+
+        peso = st.number_input(
+            "Peso",
+            min_value=0.0,
+            step=0.01,
+            key="peso_manual"
         )
 
         material_padrao = ""
@@ -386,22 +581,19 @@ def tela_upload():
         )
 
         formulacao = st.text_input(
-            "Formulação"
-        )
-
-        peso = st.number_input(
-            "Peso",
-            min_value=0.0,
-            step=0.01
+            "Formulação",
+            key="formulacao_manual"
         )
 
         operador = st.text_input(
-            "Operador"
+            "Operador",
+            key="operador_manual"
         )
 
         turno = st.selectbox(
             "Turno",
-            ["", "A", "B", "C", "D"]
+            ["", "A", "B", "C", "D"],
+            key="turno_manual"
         )
 
         col1, col2 = st.columns(2)
@@ -409,13 +601,15 @@ def tela_upload():
         with col1:
 
             data = st.date_input(
-                "Data de Produção"
+                "Data de Produção",
+                key="data_manual"
             )
 
         with col2:
 
             hora = st.time_input(
-                "Hora de Produção"
+                "Hora de Produção",
+                key="hora_manual"
             )
 
         if st.button(
@@ -444,15 +638,20 @@ def tela_upload():
 
             if salvou:
 
-                st.success(
+                st.session_state["limpar_formulario_manual"] = True
+                st.session_state["mensagem_registro_salvo"] = (
                     "✅ Registro salvo"
                 )
+                st.rerun()
 
             else:
+                st.session_state["pesagem_duplicada_pendente"] = {
+                    "origem": "manual",
+                    "dados": dados,
+                    "etapa": 1
+                }
 
-                st.error(
-                    "⚠️ Registro duplicado!"
-                )
+        _mostrar_confirmacao_duplicada()
    # =========================
 #  PRODUTOS
 # =========================
@@ -987,10 +1186,15 @@ def tela_inventario():
 
     st.markdown("###  Inventário")
 
-    df = carregar_dados()
+    mensagem = st.session_state.pop("mensagem_inventario", None)
+    if mensagem:
+        st.success(mensagem)
 
-    if not df.empty:
+    df_completo = carregar_dados()
 
+    if not df_completo.empty:
+
+        df = df_completo.copy()
         filtro = st.text_input(
             " Pesquisar Produto"
         )
@@ -1017,16 +1221,42 @@ def tela_inventario():
         st.markdown("---")
 
         if st.button(
-            " Apagar TODOS os registros"
+            " Apagar TODOS os registros",
+            key="apagar_todos_registros"
         ):
+            st.session_state["apagar_todos_pendente"] = True
+            st.rerun()
 
-            limpar_banco()
-
+        if st.session_state.get("apagar_todos_pendente"):
             st.warning(
-                "Todos os registros apagados"
+                "Tem certeza de que deseja apagar permanentemente todos os registros?"
             )
 
-            st.rerun()
+            col_confirmar, col_cancelar = st.columns(2)
+
+            with col_confirmar:
+                if st.button(
+                    "Sim, apagar todos os registros",
+                    key="confirmar_apagar_todos_botao"
+                ):
+                    limpar_banco()
+                    st.session_state["apagar_todos_pendente"] = False
+                    st.session_state.pop(
+                        "registro_pendente_excluir",
+                        None
+                    )
+                    st.session_state["mensagem_inventario"] = (
+                        "Todos os registros foram apagados."
+                    )
+                    st.rerun()
+
+            with col_cancelar:
+                if st.button(
+                    "Cancelar exclusão total",
+                    key="cancelar_apagar_todos"
+                ):
+                    st.session_state["apagar_todos_pendente"] = False
+                    st.rerun()
 
         st.markdown("---")
 
@@ -1034,35 +1264,72 @@ def tela_inventario():
             " Remover Registro"
         )
 
-        indice = st.number_input(
-            "Número da linha",
-            min_value=0,
-            max_value=len(df)-1,
-            step=1
+        if df.empty:
+            st.info("Nenhum registro corresponde à pesquisa.")
+        else:
+            indice = st.number_input(
+                "Número da linha",
+                min_value=0,
+                max_value=len(df)-1,
+                step=1
+            )
+
+            if st.button(
+                "Excluir Registro",
+                key="solicitar_exclusao_registro"
+            ):
+                st.session_state["registro_pendente_excluir"] = int(
+                    df.index[int(indice)]
+                )
+                st.rerun()
+
+        indice_pendente = st.session_state.get(
+            "registro_pendente_excluir"
         )
 
-        if st.button(
-            "Excluir Registro"
-        ):
-
-            df = df.drop(indice)
-
-            df.reset_index(
-                drop=True,
-                inplace=True
+        if indice_pendente is not None:
+            st.warning(
+                "Confirma a exclusão permanente do registro selecionado?"
             )
 
-            df.to_csv(
-                ARQUIVO,
-                index=False,
-                sep=";"
-            )
+            col_confirmar, col_cancelar = st.columns(2)
 
-            st.success(
-                "Registro removido"
-            )
+            with col_confirmar:
+                if st.button(
+                    "Sim, excluir este registro",
+                    key="confirmar_exclusao_registro"
+                ):
+                    dados_atualizados = carregar_dados()
 
-            st.rerun()
+                    if indice_pendente not in dados_atualizados.index:
+                        st.error(
+                            "O registro selecionado não está mais disponível."
+                        )
+                        del st.session_state["registro_pendente_excluir"]
+                        st.rerun()
+
+                    dados_atualizados = dados_atualizados.drop(
+                        index=indice_pendente
+                    ).reset_index(drop=True)
+                    dados_atualizados.to_csv(
+                        ARQUIVO,
+                        index=False,
+                        sep=";"
+                    )
+                    del st.session_state["registro_pendente_excluir"]
+                    st.session_state["mensagem_inventario"] = (
+                        "Registro removido."
+                    )
+                    st.rerun()
+
+            with col_cancelar:
+                if st.button(
+                    "Cancelar exclusão do registro",
+                    key="cancelar_exclusao_registro"
+                ):
+                    del st.session_state["registro_pendente_excluir"]
+                    st.rerun()
+
         st.markdown("---")
 
         output = io.BytesIO()
@@ -1113,5 +1380,8 @@ else:
         
     elif opcao == " Cadastro de Produtos":
         tela_produtos() 
+
+    elif opcao == " Gerenciar Acessos":
+        tela_acessos()
         
     
