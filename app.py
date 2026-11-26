@@ -327,23 +327,63 @@ def tela_acessos():
 # =========================
 #  UPLOAD
 # =========================
+def _limpar_campos_manuais():
+    for chave in (
+        "codigo_manual",
+        "peso_manual",
+        "peso_manual_v2",
+        "material_manual",
+        "formulacao_manual",
+        "operador_manual",
+        "turno_manual",
+        "data_manual",
+        "hora_manual"
+    ):
+        st.session_state.pop(chave, None)
+
+
+def salvar_registro_manual():
+    peso = st.session_state.get("peso_manual_v2")
+
+    if peso is None:
+        st.session_state["mensagem_manual_registro"] = {
+            "tipo": "error",
+            "texto": "Informe o peso antes de salvar o registro."
+        }
+    else:
+        dados = {
+            "codigo": st.session_state.get("codigo_manual", ""),
+            "material": st.session_state.get("material_manual", ""),
+            "formulacao": st.session_state.get("formulacao_manual", ""),
+            "peso": peso,
+            "operador": st.session_state.get("operador_manual", ""),
+            "turno": st.session_state.get("turno_manual", ""),
+            "data": str(st.session_state.get("data_manual", "")),
+            "hora": str(st.session_state.get("hora_manual", "")),
+            "usuario": st.session_state.get("usuario")
+        }
+
+        if salvar_dado(dados):
+            st.session_state["mensagem_manual_registro"] = {
+                "tipo": "success",
+                "texto": "✅ Etiqueta registrada com sucesso."
+            }
+        else:
+            st.session_state["mensagem_manual_registro"] = {
+                "tipo": "warning",
+                "texto": (
+                    "⚠️ Etiqueta duplicada: já existe um registro com "
+                    "este código e este peso. "
+                    "O novo registro não foi salvo."
+                )
+            }
+
+    _limpar_campos_manuais()
+
+
 def tela_upload():
     st.session_state.pop("pesagem_duplicada_pendente", None)
     st.session_state.pop("mensagem_ocr_registro", None)
-
-    if st.session_state.pop("limpar_formulario_manual", False):
-        for chave in (
-            "codigo_manual",
-            "peso_manual",
-            "peso_manual_v2",
-            "material_manual",
-            "formulacao_manual",
-            "operador_manual",
-            "turno_manual",
-            "data_manual",
-            "hora_manual"
-        ):
-            st.session_state.pop(chave, None)
 
     st.markdown("###  Leitura de Etiqueta")
 
@@ -447,7 +487,7 @@ def tela_upload():
                     else:
                         st.warning(
                             "⚠️ Etiqueta duplicada: já existe um registro com "
-                            "este código ou esta etiqueta. "
+                            "este código e este peso. "
                             "O novo registro não foi salvo."
                         )
 
@@ -481,6 +521,11 @@ def tela_upload():
             value=None,
             placeholder="Digite o peso",
             key="peso_manual_v2"
+        )
+
+        st.button(
+            " Salvar Registro Manual",
+            on_click=salvar_registro_manual
         )
 
         material_padrao = ""
@@ -558,54 +603,6 @@ def tela_upload():
                 value=agora.time(),
                 key="hora_manual"
             )
-
-        if st.button(
-            " Salvar Registro Manual"
-        ):
-
-            if peso is None:
-                st.session_state["mensagem_manual_registro"] = {
-                    "tipo": "error",
-                    "texto": "Informe o peso antes de salvar o registro."
-                }
-            else:
-                dados = {
-
-                    "codigo": codigo,
-                    "material": material,
-                    "formulacao": formulacao,
-                    "peso": peso,
-                    "operador": operador,
-                    "turno": turno,
-                    "data": str(data),
-                    "hora": str(hora),
-                    "usuario": st.session_state.get(
-                        "usuario"
-                    )
-
-                }
-
-                salvou = salvar_dado(
-                    dados
-                )
-
-                if salvou:
-                    st.session_state["mensagem_manual_registro"] = {
-                        "tipo": "success",
-                        "texto": "✅ Etiqueta registrada com sucesso."
-                    }
-                else:
-                    st.session_state["mensagem_manual_registro"] = {
-                        "tipo": "warning",
-                        "texto": (
-                            "⚠️ Etiqueta duplicada: já existe um registro com "
-                            "este código ou esta etiqueta. "
-                            "O novo registro não foi salvo."
-                        )
-                    }
-
-            st.session_state["limpar_formulario_manual"] = True
-            st.rerun()
 
         if mensagem_manual:
             if mensagem_manual["tipo"] == "success":

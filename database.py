@@ -59,28 +59,24 @@ def salvar_dado(dado):
         2
     )
 
-    if not df.empty:
-        registros_duplicados = pd.Series(False, index=df.index)
+    if codigo and not df.empty:
+        codigos_existentes = (
+            df["codigo"]
+            .astype(str)
+            .str.strip()
+            .str.casefold()
+        )
+        pesos_existentes = pd.to_numeric(
+            df["peso"],
+            errors="coerce"
+        ).round(2)
 
-        if codigo:
-            registros_duplicados |= (
-                df["codigo"]
-                .astype(str)
-                .str.strip()
-                .str.casefold()
-                == codigo.casefold()
-            )
+        registro_duplicado = (
+            (codigos_existentes == codigo.casefold())
+            & (pesos_existentes == peso)
+        )
 
-        if material:
-            registros_duplicados |= (
-                df["material"]
-                .astype(str)
-                .str.strip()
-                .str.upper()
-                == material
-            )
-
-        if registros_duplicados.any():
+        if registro_duplicado.any():
             return False
 
     novo = pd.DataFrame([{
